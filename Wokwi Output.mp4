@@ -1,0 +1,120 @@
+sketch.ino
+
+#include <TinyGPS++.h>
+#include <Wire.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+#include <DHT.h>
+#include <math.h>
+
+// ---------------- GPS ----------------
+#define GPS_BAUDRATE 9600
+#define RXD2 16
+#define TXD2 17
+TinyGPSPlus gps;
+
+// ---------------- MPU6050 ----------------
+Adafruit_MPU6050 mpu;
+
+// ---------------- DHT22 ----------------
+#define DHTPIN 4
+#define DHTTYPE DHT22
+DHT dht(DHTPIN, DHTTYPE);
+
+// ---------------- Variables ----------------
+float predictedEnergy = 0.0;
+
+void setup() {
+  Serial.begin(9600);
+  Serial2.begin(GPS_BAUDRATE, SERIAL_8N1, RXD2, TXD2);
+
+  Wire.begin(21, 22); // SDA, SCL
+
+  if (!mpu.begin()) {
+    Serial.println("MPU6050 not detected!");
+    while (1);
+  }
+
+  dht.begin();
+  Serial.println("EV Energy & Traffic Density Prediction Started\n");
+}
+
+void loop() {
+
+  // ----------- GPS DATA (Speed Only) -----------
+  while (Serial2.available()) {
+    gps.encode(Serial2.read());
+  }
+
+  float speed = gps.speed.isValid() ? gps.speed.kmph() : 0.0;
+
+  // ----------- MPU6050 DATA -----------
+  sensors_event_t accel, gyro, temp;
+  mpu.getEvent(&accel, &gyro, &temp);
+
+  float accMag = sqrt(
+    accel.acceleration.x * accel.acceleration.x +
+    accel.acceleration.y * accel.acceleration.y +
+    accel.acceleration.z * accel.acceleration.z
+  );
+
+  // ----------- DHT22 DATA -----------
+  float temperature = dht.readTemperature();
+
+  // ----------- TRAFFIC DENSITY PREDICTION -----------
+  String trafficStatus;
+
+  if (speed < 15)
+    trafficStatus = "HIGH Traffic";
+  else if (speed < 40)
+    trafficStatus = "MEDIUM Traffic";
+  else
+    trafficStatus = "LOW Traffic";
+
+  // ----------- ENERGY PREDICTION MODEL -----------
+
+  float motionEnergy = 0.15 * (speed / 50.0);
+  float behaviorEnergy = (accMag > 12.0) ? 0.05 : 0.02;
+
+  float envEnergy;
+  if (temperature > 30)
+    envEnergy = 0.04;
+  else if (temperature < 10)
+    envEnergy = 0.03;
+  else
+    envEnergy = 0.01;
+
+  predictedEnergy = motionEnergy + behaviorEnergy + envEnergy;
+
+  // ----------- SERIAL OUTPUT -----------
+
+  Serial.println("----- EV PREDICTION SYSTEM -----");
+
+  Serial.print("Speed (GPS): ");
+  Serial.print(speed);
+  Serial.println(" km/h");
+
+  Serial.print("Traffic Density: ");
+  Serial.println(trafficStatus);
+
+  Serial.print("Acceleration Magnitude: ");
+  Serial.print(accMag);
+  Serial.println(" m/s^2");
+
+  Serial.print("Temperature: ");
+  Serial.print(temperature);
+  Serial.println(" °C");
+
+  Serial.print("Predicted Energy Consumption: ");
+  Serial.print(predictedEnergy, 3);
+  Serial.println(" kWh/km");
+
+  Serial.println("--------------------------------\n");
+
+  delay(2000);
+}
+
+
+
+
+
